@@ -1202,7 +1202,7 @@ class EmissionLineMoments:
         # Write the data, if requested
         if self.hardcopy:
             if not self.directory_path.exists():
-                self.diretory_path.mkdir(parents=True)
+                self.directory_path.mkdir(parents=True)
             self.write(overwrite=_overwrite)
         if not self.quiet:
             log_output(self.loggers, 1, logging.INFO, '-'*50)
