@@ -3,7 +3,7 @@ from IPython import embed
 import numpy
 from astropy.io import fits
 
-from mangadap.datacube import MaNGADataCube
+from mangadap.datacube import DataCube, MaNGADataCube
 
 from mangadap.par.artifactdb import ArtifactDB
 from mangadap.par.emissionmomentsdb import EmissionMomentsDB
@@ -16,9 +16,33 @@ from mangadap.proc.templatelibrary import TemplateLibrary
 from mangadap.proc.bandpassfilter import emission_line_equivalent_width
 from mangadap.proc.ppxffit import PPXFFit
 from mangadap.proc.stellarcontinuummodel import StellarContinuumModel, StellarContinuumModelBitMask
-from mangadap.proc.emissionlinemoments import EmissionLineMoments, EmissionLineMomentsBitMask
+from mangadap.proc.emissionlinemoments import EmissionLineMoments, EmissionLineMomentsBitMask, \
+                                              EmissionLineMomentsDef
+from mangadap.proc.reductionassessments import ReductionAssessment, ReductionAssessmentDef
+from mangadap.proc.spatiallybinnedspectra import SpatiallyBinnedSpectra, SpatiallyBinnedSpectraDef
 
 from mangadap.tests.util import data_test_file
+
+
+def test_moments_creates_output_directory(tmp_path):
+    wave = numpy.geomspace(3600., 10400., 3200)
+    flux = numpy.ones((2, 2, wave.size)) * (5. + 13.*numpy.exp(-0.5*((wave-6564.)/4.)**2))
+    cube = DataCube(flux, wave=wave, ivar=numpy.ones_like(flux), mask=numpy.zeros_like(flux, bool),
+                    sres=numpy.full_like(flux, 1800.), pixelscale=1., name='test',
+                    meta=dict(z=0., vdisp=100., ell=0.3, pa=25., reff=2., ebv=0., drpcrit=False))
+    rdxqa = ReductionAssessment(ReductionAssessmentDef(covariance=False), cube, pa=25., ell=0.3,
+                                reff=2., hardcopy=False, quiet=True)
+    binned = SpatiallyBinnedSpectra(SpatiallyBinnedSpectraDef.from_dict({}), cube, rdxqa,
+                                     ebv=0., hardcopy=False, quiet=True)
+
+    output = tmp_path / 'new' / 'moments'
+    moments = EmissionLineMoments(EmissionLineMomentsDef(passbands='ELBMILES'), binned,
+                                  redshift=0., output_path=output, output_file='lines.fits',
+                                  hardcopy=True, quiet=True)
+    with fits.open(output / 'lines.fits', checksum=True) as hdu:
+        assert len(hdu['ELMMNTS'].data) == cube.nspec
+        numpy.testing.assert_allclose(hdu['ELMMNTS'].data['FLUX'],
+                                      moments.hdu['ELMMNTS'].data['FLUX'])
 
 
 def test_moments():
