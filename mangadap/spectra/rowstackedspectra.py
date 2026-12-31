@@ -88,6 +88,7 @@ class RowStackedSpectra:
             array associated with the provided
             :class:`mangadap.util.bitmask.BitMask` object (see
             ``bitmask``). Shape must be the same as ``flux``.
+            If omitted, all pixels are initially unmasked.
         bitmask (:class:`mangadap.util.bitmask.BitMask`, optional):
             Object used to select and toggle masked pixels from
             :attr:`mask`. If None, any provided ``mask`` must be a
@@ -149,7 +150,7 @@ class RowStackedSpectra:
         ivar (`numpy.ndarray`_):
             Flux inverse variance.  Can be None.
         mask (`numpy.ndarray`_):
-            Spectral mask.  Can be None.
+            Spectral mask with the same shape as the flux.
         sres (`numpy.ndarray`_):
             Spectral-resolution array.  Can be None.
         xpos (`numpy.ndarray`_):
@@ -205,7 +206,10 @@ class RowStackedSpectra:
                 self.bitmask = bitmask
             else:
                 warnings.warn('Bitmasks must be BitMask objects; provided bitmask is ignored.')
-        if self.bitmask is None:
+        if self.mask is None:
+            dtype = bool if self.bitmask is None else self.bitmask.minimum_dtype()
+            self.mask = numpy.zeros(self.shape, dtype=dtype)
+        elif self.bitmask is None:
             # Ensure mask is a boolean array
             self.mask = self.mask.astype(bool)
 
@@ -236,7 +240,7 @@ class RowStackedSpectra:
 
         # Allocate attributes for primary and flux array fits headers
         self.prihdr = fits.Header() if prihdr is None else prihdr
-        self.fluxhdr = self.prihdr.deepcopy() if fluxhdr is None else fluxhdr
+        self.fluxhdr = self.prihdr.copy() if fluxhdr is None else fluxhdr
 
         # Datacube rectification parameters
         self.pixelscale = None
@@ -939,7 +943,7 @@ class RowStackedSpectra:
         if rej_flag is not None and self.bitmask is not None:
             _rej_flag = rej_flag if isinstance(rej_flag, list) or rej_flag != 'any' else None
             mask |= self.bitmask.flagged(self.mask[:,self.rect_channel], flag=_rej_flag)
-        elif self.mask is not None:
+        elif self.bitmask is None and self.mask is not None:
             mask |= self.mask[:,self.rect_channel]
 
         # TODO: Can optimize this further?
