@@ -254,6 +254,7 @@ class RowStackedSpectra:
         self.rect_sigma = None
         self.rect_channel = None
         self.rect_T = None
+        self._rect_mask = None
 
     @property
     def nspec(self):
@@ -839,6 +840,9 @@ class RowStackedSpectra:
             # Nothing needs to be reinitialized
             return
 
+        # The cached matrix is tied to the previous grid, kernel and channel.
+        self.rect_T = None
+
         # Get the cube dimensions; may not necessarily match DRP calculation
         self._cube_dimensions(pixelscale=pixelscale, recenter=recenter, width_buffer=width_buffer)
 
@@ -902,18 +906,23 @@ class RowStackedSpectra:
             :math:`{\mathbf T}`
 
         """
-        # Is the matrix already available?
-        if self.rect_T is not None \
-                and not self._reinit_rectification_parameters(channel=channel,
-                                                              pixelscale=pixelscale, rlim=rlim,
-                                                              sigma=sigma, recenter=recenter,
-                                                              width_buffer=width_buffer):
-            return self.rect_T
-
-        # Create it!  
         self._init_rectification_parameters(channel=channel, pixelscale=pixelscale, rlim=rlim,
                                             sigma=sigma, recenter=recenter,
                                             width_buffer=width_buffer)
+
+        # Do not include any pixels with zero inverse variance or
+        # pixels that have been masked (either by the boolean mask
+        # attribute or flagged with the provided mask bits)
+        mask = numpy.logical_not(self.ivar[:,self.rect_channel] > 0.0)
+        if rej_flag is not None and self.bitmask is not None:
+            _rej_flag = rej_flag if isinstance(rej_flag, list) or rej_flag != 'any' else None
+            mask |= self.bitmask.flagged(self.mask[:,self.rect_channel], flag=_rej_flag)
+        elif self.bitmask is None and self.mask is not None:
+            mask |= self.mask[:,self.rect_channel]
+
+        # The grid can be unchanged even when a different set of fibers is rejected.
+        if self.rect_T is not None and numpy.array_equal(mask, self._rect_mask):
+            return self.rect_T
 
         # Dimensions of the sparse matrix are
         nim = self.nx*self.ny                   # The number of image pixels
@@ -935,16 +944,6 @@ class RowStackedSpectra:
         non_zero_spc = numpy.empty(0, dtype=int)            # Holds triplet spectrum index
         non_zero_pix = numpy.empty(0, dtype=int)            # Holds triplet image index
         non_zero_wgt = numpy.empty(0, dtype=float)          # Holds triplet weight
-
-        # Do not include any pixels with zero inverse variance or
-        # pixels that have been masked (either by the boolean mask
-        # attribute or flagged with the provided mask bits)
-        mask = numpy.logical_not(self.ivar[:,self.rect_channel] > 0.0)
-        if rej_flag is not None and self.bitmask is not None:
-            _rej_flag = rej_flag if isinstance(rej_flag, list) or rej_flag != 'any' else None
-            mask |= self.bitmask.flagged(self.mask[:,self.rect_channel], flag=_rej_flag)
-        elif self.bitmask is None and self.mask is not None:
-            mask |= self.mask[:,self.rect_channel]
 
         # TODO: Can optimize this further?
         for k in range(self.nspec):
@@ -991,6 +990,7 @@ class RowStackedSpectra:
         # Set the transfer matrix to a sparse object
         self.rect_T = sparse.coo_matrix((non_zero_wgt, (non_zero_pix, non_zero_spc)),
                                         shape=(nim,self.nspec)).tocsr()
+        self._rect_mask = mask
         # TODO: Does this need to be returned?
         return self.rect_T
 

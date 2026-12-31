@@ -38,3 +38,7 @@ def test_rectify_without_rejection_flags():
     # With no rejection flags, all three fibers should contribute.
     matrix = rss.rectification_transfer_matrix(2, 0.5, 1.6, 0.7, quiet=True)
     assert numpy.all(matrix.sum(axis=0) > 0)
+    flagged = rss.rectification_transfer_matrix(2, 0.5, 1.6, 0.7, quiet=True, rej_flag='BAD')
+    assert flagged[:,0].nnz == 0
+    restored = rss.rectification_transfer_matrix(2, 0.5, 1.6, 0.7, quiet=True)
+    numpy.testing.assert_allclose(restored.toarray(), matrix.toarray())
